@@ -3,12 +3,17 @@ package com.goalfirst.engine;
 import com.goalfirst.engine.common.exception.ConflictException;
 import com.goalfirst.engine.common.exception.GlobalExceptionHandler;
 import com.goalfirst.engine.common.exception.ResourceNotFoundException;
+import com.goalfirst.engine.affordability.model.AffordabilityResult;
+import com.goalfirst.engine.affordability.model.AffordabilityStatus;
+import com.goalfirst.engine.affordability.model.FeasibilityAlternative;
+import com.goalfirst.engine.affordability.model.FeasibilityReason;
+import com.goalfirst.engine.affordability.model.FeasibilityStatus;
+import com.goalfirst.engine.affordability.model.GoalFeasibilityResult;
 import com.goalfirst.engine.calculation.model.CalculationResult;
 import com.goalfirst.engine.funding.dto.GoalFundingResponse;
 import com.goalfirst.engine.goal.controller.GoalController;
 import com.goalfirst.engine.goal.dto.GoalAnalysisRequest;
 import com.goalfirst.engine.goal.dto.GoalResponse;
-import com.goalfirst.engine.goal.service.GoalAnalysisService;
 import com.goalfirst.engine.goal.dto.UpdateGoalRequest;
 import com.goalfirst.engine.goal.enums.GoalPriority;
 import com.goalfirst.engine.goal.enums.GoalType;
@@ -18,6 +23,8 @@ import com.goalfirst.engine.profile.dto.FinancialProfileResponse;
 import com.goalfirst.engine.profile.enums.IncomeStability;
 import com.goalfirst.engine.profile.enums.RiskPreference;
 import com.goalfirst.engine.profile.service.FinancialProfileService;
+import com.goalfirst.engine.planning.model.GoalPlanningResponse;
+import com.goalfirst.engine.planning.service.GoalPlanningOrchestrator;
 import com.goalfirst.engine.user.controller.UserController;
 import com.goalfirst.engine.user.dto.UserResponse;
 import com.goalfirst.engine.user.service.UserService;
@@ -43,6 +50,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -59,7 +67,7 @@ class IntakeApiControllerTest {
     private final UserService userService = mock(UserService.class);
     private final FinancialProfileService financialProfileService = mock(FinancialProfileService.class);
     private final GoalService goalService = mock(GoalService.class);
-    private final GoalAnalysisService goalAnalysisService = mock(GoalAnalysisService.class);
+    private final GoalPlanningOrchestrator planningOrchestrator = mock(GoalPlanningOrchestrator.class);
     private MockMvc mockMvc;
     private StaticApplicationContext validatorContext;
     private LocalValidatorFactoryBean validator;
@@ -75,7 +83,7 @@ class IntakeApiControllerTest {
         mockMvc = standaloneSetup(
                 new UserController(userService),
                 new ProfileController(financialProfileService),
-                new GoalController(goalService, goalAnalysisService))
+                new GoalController(goalService, planningOrchestrator))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setValidator(validator)
                 .build();
@@ -345,19 +353,7 @@ class IntakeApiControllerTest {
     @Test
     void analyzesGoalAndValidatesExplicitAssumptions() throws Exception {
         UUID goalId = UUID.randomUUID();
-        when(goalAnalysisService.analyze(eq(goalId), any())).thenReturn(new CalculationResult(
-                new BigDecimal("132300.00"),
-                new BigDecimal("42436.00"),
-                new BigDecimal("74079.49"),
-                new BigDecimal("116515.49"),
-                new BigDecimal("15784.51"),
-                new BigDecimal("3639.23"),
-                new BigDecimal("120000.00"),
-                new BigDecimal("0.05"),
-                new BigDecimal("0.03"),
-                24,
-                new BigDecimal("40000.00"),
-                new BigDecimal("3000.00")));
+        when(planningOrchestrator.analyze(eq(goalId), any())).thenReturn(completePlanningResponse(goalId));
 
         mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
                         .contentType("application/json")
@@ -365,19 +361,29 @@ class IntakeApiControllerTest {
                                 {"annualInflation":0.05,"annualReturn":0.03}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.futureGoalCost").value(132300.00))
-                .andExpect(jsonPath("$.futureValueExistingSavings").value(42436.00))
-                .andExpect(jsonPath("$.futureValueMonthlyContributions").value(74079.49))
-                .andExpect(jsonPath("$.projectedTotalFunds").value(116515.49))
-                .andExpect(jsonPath("$.fundingShortfall").value(15784.51))
-                .andExpect(jsonPath("$.requiredMonthlyContribution").value(3639.23))
-                .andExpect(jsonPath("$.currentGoalCost").value(120000.00))
-                .andExpect(jsonPath("$.annualInflation").value(0.05))
-                .andExpect(jsonPath("$.annualReturn").value(0.03))
-                .andExpect(jsonPath("$.monthsToGoal").value(24))
-                .andExpect(jsonPath("$.existingSavings").value(40000.00))
-                .andExpect(jsonPath("$.plannedMonthlyContribution").value(3000.00));
-        verify(goalAnalysisService).analyze(eq(goalId), any(GoalAnalysisRequest.class));
+                .andExpect(jsonPath("$.goalId").value(goalId.toString()))
+                .andExpect(jsonPath("$.calculation.futureGoalCost").value(132300.00))
+                .andExpect(jsonPath("$.calculation.futureValueExistingSavings").value(42436.00))
+                .andExpect(jsonPath("$.calculation.futureValueMonthlyContributions").value(74079.49))
+                .andExpect(jsonPath("$.calculation.projectedTotalFunds").value(116515.49))
+                .andExpect(jsonPath("$.calculation.fundingShortfall").value(15784.51))
+                .andExpect(jsonPath("$.calculation.requiredMonthlyContribution").value(3639.23))
+                .andExpect(jsonPath("$.calculation.currentGoalCost").value(120000.00))
+                .andExpect(jsonPath("$.calculation.annualInflation").value(0.05))
+                .andExpect(jsonPath("$.calculation.annualReturn").value(0.03))
+                .andExpect(jsonPath("$.calculation.monthsToGoal").value(24))
+                .andExpect(jsonPath("$.calculation.existingSavings").value(40000.00))
+                .andExpect(jsonPath("$.calculation.plannedMonthlyContribution").value(3000.00))
+                .andExpect(jsonPath("$.affordability.monthlySurplus").value(12000.00))
+                .andExpect(jsonPath("$.affordability.affordableContributionCap").value(9000.00))
+                .andExpect(jsonPath("$.affordability.status").value("CALCULATED"))
+                .andExpect(jsonPath("$.feasibility.status").value("ACHIEVABLE_WITH_ADJUSTMENT"))
+                .andExpect(jsonPath("$.feasibility.requiredMonthlyContribution").value(3639.23))
+                .andExpect(jsonPath("$.feasibility.plannedMonthlyContribution").value(3000.00))
+                .andExpect(jsonPath("$.feasibility.affordableContributionCap").value(9000.00))
+                .andExpect(jsonPath("$.feasibility.adjustedMonthlyContribution").value(3639.23))
+                .andExpect(jsonPath("$.feasibility.alternatives[0]").value("INCREASE_CONTRIBUTION"));
+        verify(planningOrchestrator).analyze(eq(goalId), any(GoalAnalysisRequest.class));
 
         mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
                         .contentType("application/json")
@@ -419,7 +425,7 @@ class IntakeApiControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"));
 
-        when(goalAnalysisService.analyze(eq(goalId), any()))
+        when(planningOrchestrator.analyze(eq(goalId), any()))
                 .thenThrow(new ResourceNotFoundException("Goal not found"));
         mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
                         .contentType("application/json")
@@ -432,6 +438,80 @@ class IntakeApiControllerTest {
                 .andExpect(jsonPath("$.errorCode").value("NOT_FOUND"))
                 .andExpect(jsonPath("$.message").value("Goal not found"))
                 .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
+    void planningResponsePreservesCalculationWhenAffordabilityDataIsMissing() throws Exception {
+        UUID goalId = UUID.randomUUID();
+        CalculationResult calculation = aaravCalculation();
+        GoalPlanningResponse response = new GoalPlanningResponse(
+                goalId,
+                calculation,
+                new AffordabilityResult(
+                        null,
+                        null,
+                        AffordabilityStatus.INSUFFICIENT_DATA,
+                        List.of("essentialExpenses", "emiTotal", "otherCommitments", "cashBuffer")),
+                new GoalFeasibilityResult(
+                        FeasibilityStatus.INSUFFICIENT_DATA,
+                        new BigDecimal("3639.23"),
+                        new BigDecimal("3000.00"),
+                        null,
+                        null,
+                        List.of(FeasibilityAlternative.REQUEST_MISSING_DATA),
+                        List.of(FeasibilityReason.AFFORDABILITY_DATA_IS_INCOMPLETE)));
+        when(planningOrchestrator.analyze(eq(goalId), any())).thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
+                        .contentType("application/json")
+                        .content("""
+                                {"annualInflation":0.05,"annualReturn":0.03}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.calculation.futureGoalCost").value(132300.00))
+                .andExpect(jsonPath("$.affordability.monthlySurplus").hasJsonPath())
+                .andExpect(jsonPath("$.affordability.monthlySurplus").value(nullValue()))
+                .andExpect(jsonPath("$.affordability.affordableContributionCap").hasJsonPath())
+                .andExpect(jsonPath("$.affordability.affordableContributionCap").value(nullValue()))
+                .andExpect(jsonPath("$.affordability.status").value("INSUFFICIENT_DATA"))
+                .andExpect(jsonPath("$.affordability.missingFields[0]").value("essentialExpenses"))
+                .andExpect(jsonPath("$.feasibility.status").value("INSUFFICIENT_DATA"))
+                .andExpect(jsonPath("$.feasibility.alternatives[0]").value("REQUEST_MISSING_DATA"));
+    }
+
+    private GoalPlanningResponse completePlanningResponse(UUID goalId) {
+        return new GoalPlanningResponse(
+                goalId,
+                aaravCalculation(),
+                new AffordabilityResult(
+                        new BigDecimal("12000.00"),
+                        new BigDecimal("9000.00"),
+                        AffordabilityStatus.CALCULATED,
+                        List.of()),
+                new GoalFeasibilityResult(
+                        FeasibilityStatus.ACHIEVABLE_WITH_ADJUSTMENT,
+                        new BigDecimal("3639.23"),
+                        new BigDecimal("3000.00"),
+                        new BigDecimal("9000.00"),
+                        new BigDecimal("3639.23"),
+                        List.of(FeasibilityAlternative.INCREASE_CONTRIBUTION),
+                        List.of(FeasibilityReason.PLANNED_CONTRIBUTION_BELOW_REQUIRED_AMOUNT)));
+    }
+
+    private CalculationResult aaravCalculation() {
+        return new CalculationResult(
+                new BigDecimal("132300.00"),
+                new BigDecimal("42436.00"),
+                new BigDecimal("74079.49"),
+                new BigDecimal("116515.49"),
+                new BigDecimal("15784.51"),
+                new BigDecimal("3639.23"),
+                new BigDecimal("120000.00"),
+                new BigDecimal("0.05"),
+                new BigDecimal("0.03"),
+                24,
+                new BigDecimal("40000.00"),
+                new BigDecimal("3000.00"));
     }
 
     @Test

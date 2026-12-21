@@ -1,21 +1,21 @@
 package com.goalfirst.engine.goal.controller;
 
-import com.goalfirst.engine.calculation.model.CalculationResult;
 import com.goalfirst.engine.goal.dto.CreateGoalRequest;
 import com.goalfirst.engine.goal.dto.GoalAnalysisRequest;
 import com.goalfirst.engine.goal.dto.GoalListItemResponse;
 import com.goalfirst.engine.goal.dto.GoalResponse;
 import com.goalfirst.engine.goal.dto.UpdateGoalRequest;
-import com.goalfirst.engine.goal.service.GoalAnalysisService;
 import com.goalfirst.engine.goal.service.GoalService;
+import com.goalfirst.engine.planning.model.GoalPlanningResponse;
+import com.goalfirst.engine.planning.service.GoalPlanningOrchestrator;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -28,11 +28,11 @@ import java.util.UUID;
 public class GoalController {
 
     private final GoalService goalService;
-    private final GoalAnalysisService goalAnalysisService;
+    private final GoalPlanningOrchestrator planningOrchestrator;
 
-    public GoalController(GoalService goalService, GoalAnalysisService goalAnalysisService) {
+    public GoalController(GoalService goalService, GoalPlanningOrchestrator planningOrchestrator) {
         this.goalService = goalService;
-        this.goalAnalysisService = goalAnalysisService;
+        this.planningOrchestrator = planningOrchestrator;
     }
 
     @PostMapping("/users/{userId}/goals")
@@ -61,10 +61,10 @@ public class GoalController {
     }
 
     @PostMapping("/goals/{goalId}/analysis")
-    public ResponseEntity<CalculationResult> analyzeGoal(
+    public ResponseEntity<GoalPlanningResponse> analyzeGoal(
             @PathVariable UUID goalId,
             @Valid @RequestBody GoalAnalysisRequest request) {
-        return ResponseEntity.ok(goalAnalysisService.analyze(goalId, request));
+        return ResponseEntity.ok(planningOrchestrator.analyze(goalId, request));
     }
 
     @PutMapping("/users/{userId}/goals/{goalId}")
