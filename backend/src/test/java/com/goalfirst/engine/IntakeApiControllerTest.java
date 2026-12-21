@@ -6,6 +6,7 @@ import com.goalfirst.engine.common.exception.ResourceNotFoundException;
 import com.goalfirst.engine.funding.dto.GoalFundingResponse;
 import com.goalfirst.engine.goal.controller.GoalController;
 import com.goalfirst.engine.goal.dto.GoalResponse;
+import com.goalfirst.engine.goal.dto.UpdateGoalRequest;
 import com.goalfirst.engine.goal.enums.GoalPriority;
 import com.goalfirst.engine.goal.enums.GoalType;
 import com.goalfirst.engine.goal.service.GoalService;
@@ -25,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -148,6 +150,28 @@ class IntakeApiControllerTest {
     }
 
     @Test
+    void retrievesFinancialProfile() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(financialProfileService.getFinancialProfile(userId)).thenReturn(
+                new FinancialProfileResponse(
+                        userId,
+                        new BigDecimal("35000"),
+                        IncomeStability.UNKNOWN,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        RiskPreference.NOT_PROVIDED));
+
+        mockMvc.perform(get("/api/v1/users/{userId}/financial-profile", userId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.monthlyNetIncome").value(35000))
+                .andExpect(jsonPath("$.essentialExpenses").doesNotExist())
+                .andExpect(jsonPath("$.emergencyFundAmount").doesNotExist());
+    }
+
+    @Test
     void missingProfileUserReturnsNotFound() throws Exception {
         UUID userId = UUID.randomUUID();
         when(financialProfileService.upsertProfile(eq(userId), any()))
@@ -196,13 +220,48 @@ class IntakeApiControllerTest {
     }
 
     @Test
+    void rejectsGoalDeadlinesOutsideMvpHorizonAndMissingFlexibility() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String base = validGoalRequest();
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(validGoalRequest(LocalDate.now().plusMonths(5))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("deadlineDate"));
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(validGoalRequest(LocalDate.now().plusMonths(37))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("deadlineDate"));
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(base.replace("\"deadlineFlexible\":false,", "")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("deadlineFlexible"));
+
+        when(goalService.createGoal(eq(userId), any())).thenReturn(sampleGoal(UUID.randomUUID(), userId));
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(validGoalRequest(LocalDate.now().plusMonths(6))))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(validGoalRequest(LocalDate.now().plusMonths(36))))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void rejectsMissingDeadlineAndInvalidEnums() throws Exception {
         UUID userId = UUID.randomUUID();
         String request = validGoalRequest();
 
         mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
                         .contentType("application/json")
-                        .content(request.replace("\"deadlineDate\":\"2030-01-01\",", "")))
+                        .content(request.replaceFirst("\"deadlineDate\":\"[^\"]+\",", "")))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
@@ -244,6 +303,74 @@ class IntakeApiControllerTest {
                 .andExpect(jsonPath("$.financialProfile.essentialExpenses").doesNotExist());
     }
 
+    @Test
+    void retrievesAllGoalsForAUser() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(goalService.getAllGoalsByUserId(userId)).thenReturn(List.of(
+                new com.goalfirst.engine.goal.dto.GoalListItemResponse(
+                        UUID.randomUUID(),
+                        "Bike",
+                        GoalType.VEHICLE,
+                        new BigDecimal("120000"),
+                        LocalDate.now().plusMonths(24),
+                        false,
+                        GoalPriority.HIGH,
+                        new GoalFundingResponse(new BigDecimal("40000"), new BigDecimal("3000")))));
+
+        mockMvc.perform(get("/api/v1/users/{userId}/goals", userId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].title").value("Bike"))
+                .andExpect(jsonPath("$[0].financialProfile").doesNotExist())
+                .andExpect(jsonPath("$[0].goalFunding.existingSavings").value(40000));
+    }
+
+    @Test
+    void updatesGoalAndRejectsInvalidUpdateFields() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID goalId = UUID.randomUUID();
+        when(goalService.updateGoal(eq(userId), eq(goalId), any()))
+                .thenReturn(sampleGoal(goalId, userId));
+
+        mockMvc.perform(put("/api/v1/users/{userId}/goals/{goalId}", userId, goalId)
+                        .contentType("application/json")
+                        .content(validGoalRequest()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.goalId").value(goalId.toString()));
+
+        mockMvc.perform(put("/api/v1/users/{userId}/goals/{goalId}", userId, goalId)
+                        .contentType("application/json")
+                        .content(validGoalRequest().replace("\"currentCost\":120000", "\"currentCost\":-1")))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(put("/api/v1/users/{userId}/goals/{goalId}", userId, goalId)
+                        .contentType("application/json")
+                        .content(validGoalRequest().replace("\"existingSavings\":40000", "\"existingSavings\":-1")))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(put("/api/v1/users/{userId}/goals/{goalId}", userId, goalId)
+                        .contentType("application/json")
+                        .content(validGoalRequest().replace(
+                                "\"plannedMonthlyContribution\":3000",
+                                "\"plannedMonthlyContribution\":-1")))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(put("/api/v1/users/{userId}/goals/{goalId}", userId, goalId)
+                        .contentType("application/json")
+                        .content(validGoalRequest(LocalDate.now().plusMonths(5))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(put("/api/v1/users/{userId}/goals/{goalId}", userId, goalId)
+                        .contentType("application/json")
+                        .content(validGoalRequest(LocalDate.now().plusMonths(37))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(put("/api/v1/users/{userId}/goals/{goalId}", userId, goalId)
+                        .contentType("application/json")
+                        .content(validGoalRequest().replaceFirst("\"deadlineDate\":\"[^\"]+\",", "")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("deadlineDate"));
+    }
+
     private GoalResponse sampleGoal(UUID goalId, UUID userId) {
         return new GoalResponse(
                 goalId,
@@ -268,10 +395,14 @@ class IntakeApiControllerTest {
     }
 
     private String validGoalRequest() {
+        return validGoalRequest(LocalDate.now().plusMonths(24));
+    }
+
+    private String validGoalRequest(LocalDate deadline) {
         return """
                 {"title":"Bike","goalType":"VEHICLE","currentCost":120000,
-                 "deadlineDate":"2030-01-01","deadlineFlexible":false,"priority":"HIGH",
+                 "deadlineDate":"%s","deadlineFlexible":false,"priority":"HIGH",
                  "goalFunding":{"existingSavings":40000,"plannedMonthlyContribution":3000}}
-                """;
+                """.formatted(deadline);
     }
 }

@@ -5,6 +5,7 @@ import com.goalfirst.engine.profile.dto.FinancialProfileResponse;
 import com.goalfirst.engine.profile.service.FinancialProfileService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -28,5 +29,10 @@ public class ProfileController {
             @PathVariable UUID userId,
             @Valid @RequestBody FinancialProfileRequest request) {
         return ResponseEntity.ok(financialProfileService.upsertProfile(userId, request));
+    }
+
+    @GetMapping
+    public ResponseEntity<FinancialProfileResponse> getFinancialProfile(@PathVariable UUID userId) {
+        return ResponseEntity.ok(financialProfileService.getFinancialProfile(userId));
     }
 }

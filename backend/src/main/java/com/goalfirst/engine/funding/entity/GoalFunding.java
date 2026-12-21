@@ -51,6 +51,13 @@ public class GoalFunding {
         this.plannedMonthlyContribution = plannedMonthlyContribution;
     }
 
+    public void updateFundingDetails(
+            BigDecimal existingSavings,
+            BigDecimal plannedMonthlyContribution) {
+        this.existingSavings = existingSavings;
+        this.plannedMonthlyContribution = plannedMonthlyContribution;
+    }
+
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();

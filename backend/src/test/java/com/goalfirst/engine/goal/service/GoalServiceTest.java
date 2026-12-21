@@ -5,6 +5,7 @@ import com.goalfirst.engine.funding.dto.GoalFundingRequest;
 import com.goalfirst.engine.funding.entity.GoalFunding;
 import com.goalfirst.engine.funding.repository.GoalFundingRepository;
 import com.goalfirst.engine.goal.dto.CreateGoalRequest;
+import com.goalfirst.engine.goal.dto.GoalListItemResponse;
 import com.goalfirst.engine.goal.entity.Goal;
 import com.goalfirst.engine.goal.enums.DeadlineFlexibility;
 import com.goalfirst.engine.goal.enums.GoalPriority;
@@ -24,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -127,6 +129,77 @@ class GoalServiceTest {
 
         assertThrows(ResourceNotFoundException.class, () -> service.createGoal(userId, request()));
         assertThrows(ResourceNotFoundException.class, () -> service.getGoal(goalId));
+    }
+
+    @Test
+    void listsMultipleGoalsInRepositoryOrderWithTheirOwnFunding() {
+        UUID userId = UUID.randomUUID();
+        UUID bikeId = UUID.randomUUID();
+        UUID laptopId = UUID.randomUUID();
+        UUID travelId = UUID.randomUUID();
+        AppUser user = org.mockito.Mockito.mock(AppUser.class);
+        Goal bike = persistedGoal(user, bikeId, "Bike", new BigDecimal("120000"));
+        Goal laptop = persistedGoal(user, laptopId, "Laptop", new BigDecimal("80000"));
+        Goal travel = persistedGoal(user, travelId, "Travel", new BigDecimal("150000"));
+        GoalFunding bikeFunding = new GoalFunding(
+                bike,
+                new BigDecimal("40000"),
+                new BigDecimal("3000"));
+        GoalFunding laptopFunding = new GoalFunding(
+                laptop,
+                new BigDecimal("10000"),
+                new BigDecimal("2000"));
+        GoalFunding travelFunding = new GoalFunding(
+                travel,
+                new BigDecimal("25000"),
+                new BigDecimal("5000"));
+        when(appUserRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(goalRepository.findAllByUser_IdOrderByCreatedAtDesc(userId))
+                .thenReturn(List.of(travel, laptop, bike));
+        when(goalFundingRepository.findAllByGoal_IdIn(List.of(travelId, laptopId, bikeId)))
+                .thenReturn(List.of(bikeFunding, travelFunding, laptopFunding));
+
+        List<GoalListItemResponse> goals = service().getAllGoalsByUserId(userId);
+
+        assertEquals(3, goals.size());
+        assertEquals("Travel", goals.get(0).title());
+        assertEquals(new BigDecimal("25000"), goals.get(0).goalFunding().existingSavings());
+        assertEquals("Laptop", goals.get(1).title());
+        assertEquals(new BigDecimal("10000"), goals.get(1).goalFunding().existingSavings());
+        assertEquals("Bike", goals.get(2).title());
+        assertEquals(new BigDecimal("40000"), goals.get(2).goalFunding().existingSavings());
+        verify(financialProfileRepository, org.mockito.Mockito.never()).findByUser_Id(userId);
+    }
+
+    @Test
+    void returnsEmptyListWhenUserHasNoGoals() {
+        UUID userId = UUID.randomUUID();
+        when(appUserRepository.findById(userId)).thenReturn(Optional.of(new AppUser("Aarav", "aarav@example.test", 23)));
+        when(goalRepository.findAllByUser_IdOrderByCreatedAtDesc(userId)).thenReturn(List.of());
+
+        assertEquals(List.of(), service().getAllGoalsByUserId(userId));
+    }
+
+    @Test
+    void rejectsUnknownUserWhenListingGoals() {
+        UUID userId = UUID.randomUUID();
+        when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> service().getAllGoalsByUserId(userId));
+    }
+
+    private Goal persistedGoal(AppUser user, UUID goalId, String title, BigDecimal cost) {
+        Goal goal = new Goal(
+                user,
+                title,
+                GoalType.VEHICLE,
+                cost,
+                LocalDate.now().plusMonths(24),
+                DeadlineFlexibility.FIXED,
+                GoalPriority.HIGH);
+        Goal persistedGoal = org.mockito.Mockito.spy(goal);
+        org.mockito.Mockito.doReturn(goalId).when(persistedGoal).getId();
+        return persistedGoal;
     }
 
     private GoalService service() {

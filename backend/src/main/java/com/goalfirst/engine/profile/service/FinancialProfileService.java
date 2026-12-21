@@ -57,6 +57,15 @@ public class FinancialProfileService {
         return toResponse(financialProfileRepository.save(profile));
     }
 
+    @Transactional(readOnly = true)
+    public FinancialProfileResponse getFinancialProfile(UUID userId) {
+        appUserRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        FinancialProfile profile = financialProfileRepository.findByUser_Id(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Financial profile not found"));
+        return toResponse(profile);
+    }
+
     private FinancialProfileResponse toResponse(FinancialProfile profile) {
         return new FinancialProfileResponse(
                 profile.getUser().getId(),

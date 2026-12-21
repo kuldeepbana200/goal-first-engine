@@ -83,6 +83,22 @@ public class Goal {
         this.priority = priority;
     }
 
+    public void updateGoalDetails(
+            String title,
+            GoalType goalType,
+            BigDecimal currentCost,
+            LocalDate targetDate,
+            DeadlineFlexibility deadlineFlexibility,
+            GoalPriority priority) {
+        this.title = title;
+        this.goalType = goalType;
+        this.currentCost = currentCost;
+        this.targetDate = targetDate;
+        this.deadlineFlexibility = deadlineFlexibility;
+        this.priority = priority;
+        this.updatedAt = Instant.now();
+    }
+
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();

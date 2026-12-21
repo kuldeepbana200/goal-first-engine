@@ -95,4 +95,54 @@ class CoreDomainPersistenceTest {
         assertEquals(new BigDecimal("40000.00"), savedFunding.getExistingSavings());
         assertEquals(new BigDecimal("3000.00"), savedFunding.getPlannedMonthlyContribution());
     }
+
+    @Test
+    void persistsMultipleGoalsWithIndependentFundingForOneUser() {
+        String uniqueEmail = "multi-goal-" + UUID.randomUUID() + "@example.com";
+        AppUser user = appUserRepository.saveAndFlush(new AppUser("Multi Goal User", uniqueEmail));
+
+        Goal bike = goalRepository.saveAndFlush(new Goal(
+                user,
+                "Bike",
+                GoalType.VEHICLE,
+                new BigDecimal("120000"),
+                LocalDate.now().plusMonths(24),
+                DeadlineFlexibility.FIXED,
+                GoalPriority.MEDIUM));
+        Goal laptop = goalRepository.saveAndFlush(new Goal(
+                user,
+                "Laptop",
+                GoalType.OTHER,
+                new BigDecimal("80000"),
+                LocalDate.now().plusMonths(18),
+                DeadlineFlexibility.FLEXIBLE,
+                GoalPriority.MEDIUM));
+        Goal travel = goalRepository.saveAndFlush(new Goal(
+                user,
+                "Travel",
+                GoalType.TRAVEL,
+                new BigDecimal("150000"),
+                LocalDate.now().plusMonths(30),
+                DeadlineFlexibility.FLEXIBLE,
+                GoalPriority.LOW));
+
+        goalFundingRepository.saveAndFlush(
+                new GoalFunding(bike, new BigDecimal("40000"), new BigDecimal("3000")));
+        goalFundingRepository.saveAndFlush(
+                new GoalFunding(laptop, new BigDecimal("10000"), new BigDecimal("2000")));
+        goalFundingRepository.saveAndFlush(
+                new GoalFunding(travel, new BigDecimal("25000"), new BigDecimal("5000")));
+
+        var savedGoals = goalRepository.findAllByUser_IdOrderByCreatedAtDesc(user.getId());
+
+        assertEquals(3, savedGoals.size());
+        assertEquals(new BigDecimal("40000"), goalFundingRepository.findByGoal_Id(bike.getId())
+                .orElseThrow().getExistingSavings());
+        assertEquals(new BigDecimal("10000"), goalFundingRepository.findByGoal_Id(laptop.getId())
+                .orElseThrow().getExistingSavings());
+        assertEquals(new BigDecimal("25000"), goalFundingRepository.findByGoal_Id(travel.getId())
+                .orElseThrow().getExistingSavings());
+        assertEquals(3, goalFundingRepository.findAllByGoal_IdIn(
+                savedGoals.stream().map(Goal::getId).toList()).size());
+    }
 }

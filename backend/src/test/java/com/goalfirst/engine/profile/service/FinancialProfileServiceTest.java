@@ -96,6 +96,53 @@ class FinancialProfileServiceTest {
                 () -> service.upsertProfile(userId, request(new BigDecimal("35000"))));
     }
 
+    @Test
+    void retrievesExistingProfileWithoutReplacingUnknownValues() {
+        UUID userId = UUID.randomUUID();
+        AppUser user = org.mockito.Mockito.mock(AppUser.class);
+        when(user.getId()).thenReturn(userId);
+        FinancialProfile profile = new FinancialProfile(
+                user,
+                new BigDecimal("35000"),
+                IncomeStability.UNKNOWN,
+                null,
+                null,
+                null,
+                null,
+                null,
+                RiskPreference.NOT_PROVIDED);
+        when(appUserRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(financialProfileRepository.findByUser_Id(userId)).thenReturn(Optional.of(profile));
+
+        var response = new FinancialProfileService(appUserRepository, financialProfileRepository)
+                .getFinancialProfile(userId);
+
+        assertEquals(userId, response.userId());
+        assertEquals(new BigDecimal("35000"), response.monthlyNetIncome());
+        assertNull(response.essentialExpenses());
+        assertNull(response.emergencyFundAmount());
+    }
+
+    @Test
+    void retrievalReturnsNotFoundForUnknownUser() {
+        UUID userId = UUID.randomUUID();
+        when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
+        FinancialProfileService service = new FinancialProfileService(
+                appUserRepository, financialProfileRepository);
+        assertThrows(ResourceNotFoundException.class, () -> service.getFinancialProfile(userId));
+    }
+
+    @Test
+    void retrievalReturnsNotFoundForMissingProfile() {
+        UUID userId = UUID.randomUUID();
+        when(appUserRepository.findById(userId)).thenReturn(Optional.of(
+                new AppUser("Aarav", "aarav@example.test", 23)));
+        when(financialProfileRepository.findByUser_Id(userId)).thenReturn(Optional.empty());
+        FinancialProfileService service = new FinancialProfileService(
+                appUserRepository, financialProfileRepository);
+        assertThrows(ResourceNotFoundException.class, () -> service.getFinancialProfile(userId));
+    }
+
     private FinancialProfileRequest request(BigDecimal income) {
         return new FinancialProfileRequest(
                 income,
