@@ -16,7 +16,7 @@ public class ContributionProjectionCalculator {
         if (monthsToGoal < 0) {
             throw new IllegalArgumentException("Months to goal cannot be negative.");
         }
-        FractionalYearGrowthFactor.forMonths(annualReturn, 0);
+        FractionalYearGrowthFactor.validateAnnualRate(annualReturn);
         if (monthsToGoal == 0 || monthlyContribution.signum() == 0) {
             return BigDecimal.ZERO;
         }

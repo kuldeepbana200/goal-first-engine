@@ -8,6 +8,7 @@ final class ContributionAccumulationFactor {
     }
 
     static BigDecimal forMonths(BigDecimal annualReturn, int monthsToGoal) {
+        FractionalYearGrowthFactor.validateAnnualRate(annualReturn);
         if (monthsToGoal < 0) {
             throw new IllegalArgumentException("Months to goal cannot be negative.");
         }

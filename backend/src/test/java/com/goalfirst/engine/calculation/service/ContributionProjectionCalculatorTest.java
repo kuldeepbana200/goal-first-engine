@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ContributionProjectionCalculatorTest {
 
@@ -16,6 +17,16 @@ class ContributionProjectionCalculatorTest {
                 BigDecimal.ZERO, new BigDecimal("0.03"), 24));
         assertEquals(BigDecimal.ZERO, calculator.calculateFutureValue(
                 new BigDecimal("100"), new BigDecimal("0.03"), 0));
+    }
+
+    @Test
+    void validatesReturnEvenWhenNoMonthsRemainOrContributionIsZero() {
+        assertThrows(NullPointerException.class, () -> calculator.calculateFutureValue(
+                new BigDecimal("100"), null, 0));
+        assertThrows(IllegalArgumentException.class, () -> calculator.calculateFutureValue(
+                new BigDecimal("100"), BigDecimal.ONE.negate(), 0));
+        assertThrows(NullPointerException.class, () -> calculator.calculateFutureValue(
+                BigDecimal.ZERO, null, 12));
     }
 
     @Test

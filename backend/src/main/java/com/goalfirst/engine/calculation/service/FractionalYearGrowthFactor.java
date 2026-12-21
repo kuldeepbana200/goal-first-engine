@@ -8,11 +8,15 @@ final class FractionalYearGrowthFactor {
     private FractionalYearGrowthFactor() {
     }
 
-    static BigDecimal forMonths(BigDecimal annualRate, int months) {
+    static void validateAnnualRate(BigDecimal annualRate) {
         Objects.requireNonNull(annualRate, "Annual rate cannot be null.");
         if (annualRate.compareTo(BigDecimal.ONE.negate()) <= 0) {
             throw new IllegalArgumentException("Annual rate must be greater than -1.");
         }
+    }
+
+    static BigDecimal forMonths(BigDecimal annualRate, int months) {
+        validateAnnualRate(annualRate);
         if (months < 0) {
             throw new IllegalArgumentException("Months cannot be negative.");
         }
