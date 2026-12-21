@@ -8,6 +8,8 @@ import com.goalfirst.engine.user.repository.AppUserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
+
 @Service
 public class UserService {
 
@@ -19,12 +21,13 @@ public class UserService {
 
     @Transactional
     public UserResponse createUser(CreateUserRequest request) {
-        if (appUserRepository.existsByEmailIgnoreCase(request.email())) {
+        String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+        if (appUserRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             throw new ConflictException("A user with this email already exists");
         }
 
         AppUser user = appUserRepository.save(
-                new AppUser(request.name(), request.email(), request.age()));
+                new AppUser(request.name(), normalizedEmail, request.age()));
         return new UserResponse(
                 user.getId(),
                 user.getName(),

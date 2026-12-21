@@ -47,4 +47,14 @@ class UserServiceTest {
                 ConflictException.class,
                 () -> service.createUser(new CreateUserRequest("Aarav", "aarav@example.test", 23)));
     }
+
+    @Test
+    void normalizesEmailCaseAndRejectsCaseInsensitiveDuplicate() {
+        when(appUserRepository.existsByEmailIgnoreCase("aarav@example.test")).thenReturn(true);
+        UserService service = new UserService(appUserRepository);
+
+        assertThrows(
+                ConflictException.class,
+                () -> service.createUser(new CreateUserRequest("Aarav", "  Aarav@Example.Test  ", 23)));
+    }
 }

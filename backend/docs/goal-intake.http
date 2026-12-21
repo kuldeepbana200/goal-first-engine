@@ -1,0 +1,137 @@
+@baseUrl = http://localhost:8080
+
+### 1. Create a user
+POST {{baseUrl}}/api/v1/users
+Content-Type: application/json
+
+{
+  "name": "Aarav",
+  "email": "aarav@example.test",
+  "age": 23
+}
+
+> {%
+  client.global.set("userId", response.body.userId);
+%}
+
+### 2. Create or replace the financial profile
+PUT {{baseUrl}}/api/v1/users/{{userId}}/financial-profile
+Content-Type: application/json
+
+{
+  "monthlyNetIncome": 35000,
+  "incomeStability": "UNKNOWN",
+  "essentialExpenses": null,
+  "emiTotal": null,
+  "otherCommitments": null,
+  "cashBuffer": null,
+  "emergencyFundAmount": null,
+  "riskPreference": "NOT_PROVIDED"
+}
+
+### 3. Retrieve the financial profile
+GET {{baseUrl}}/api/v1/users/{{userId}}/financial-profile
+
+### 4. Create the first goal
+POST {{baseUrl}}/api/v1/users/{{userId}}/goals
+Content-Type: application/json
+
+{
+  "title": "Bike",
+  "goalType": "VEHICLE",
+  "currentCost": 120000,
+  "deadlineDate": "2030-01-31",
+  "deadlineFlexible": false,
+  "priority": "HIGH",
+  "goalFunding": {
+    "existingSavings": 40000,
+    "plannedMonthlyContribution": 3000
+  }
+}
+
+> {%
+  client.global.set("goalId", response.body.goalId);
+%}
+
+### Create a second goal
+POST {{baseUrl}}/api/v1/users/{{userId}}/goals
+Content-Type: application/json
+
+{
+  "title": "Laptop",
+  "goalType": "OTHER",
+  "currentCost": 80000,
+  "deadlineDate": "2029-02-28",
+  "deadlineFlexible": true,
+  "priority": "MEDIUM",
+  "goalFunding": {
+    "existingSavings": 10000,
+    "plannedMonthlyContribution": 2000
+  }
+}
+
+### 5. Retrieve all goals
+GET {{baseUrl}}/api/v1/users/{{userId}}/goals
+
+### 6. Update the first goal
+PUT {{baseUrl}}/api/v1/users/{{userId}}/goals/{{goalId}}
+Content-Type: application/json
+
+{
+  "title": "Updated Bike",
+  "goalType": "VEHICLE",
+  "currentCost": 125000,
+  "deadlineDate": "2030-01-31",
+  "deadlineFlexible": true,
+  "priority": "HIGH",
+  "goalFunding": {
+    "existingSavings": 45000,
+    "plannedMonthlyContribution": 3500
+  }
+}
+
+### 7. Retrieve one goal
+GET {{baseUrl}}/api/v1/goals/{{goalId}}
+
+### Empty goal-list response
+GET {{baseUrl}}/api/v1/users/{{$uuid}}/goals
+
+### Invalid deadline (5 months)
+POST {{baseUrl}}/api/v1/users/{{userId}}/goals
+Content-Type: application/json
+
+{
+  "title": "Invalid deadline",
+  "goalType": "TRAVEL",
+  "currentCost": 50000,
+  "deadlineDate": "2027-05-31",
+  "deadlineFlexible": false,
+  "priority": "LOW",
+  "goalFunding": {
+    "existingSavings": 0,
+    "plannedMonthlyContribution": 0
+  }
+}
+
+### Invalid negative funding
+POST {{baseUrl}}/api/v1/users/{{userId}}/goals
+Content-Type: application/json
+
+{
+  "title": "Invalid funding",
+  "goalType": "TRAVEL",
+  "currentCost": 50000,
+  "deadlineDate": "2030-01-31",
+  "deadlineFlexible": false,
+  "priority": "LOW",
+  "goalFunding": {
+    "existingSavings": -1,
+    "plannedMonthlyContribution": 0
+  }
+}
+
+### Nonexistent user
+GET {{baseUrl}}/api/v1/users/{{$uuid}}/financial-profile
+
+### Nonexistent goal
+GET {{baseUrl}}/api/v1/goals/{{$uuid}}

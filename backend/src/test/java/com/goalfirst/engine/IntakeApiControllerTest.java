@@ -147,6 +147,15 @@ class IntakeApiControllerTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("essentialExpenses"));
+
+        mockMvc.perform(put("/api/v1/users/{userId}/financial-profile", userId)
+                        .contentType("application/json")
+                        .content("""
+                                {"monthlyNetIncome":35000.123,"incomeStability":"UNKNOWN",
+                                 "riskPreference":"NOT_PROVIDED"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("monthlyNetIncome"));
     }
 
     @Test
