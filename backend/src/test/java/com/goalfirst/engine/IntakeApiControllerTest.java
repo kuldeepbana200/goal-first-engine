@@ -3,9 +3,11 @@ package com.goalfirst.engine;
 import com.goalfirst.engine.common.exception.ConflictException;
 import com.goalfirst.engine.common.exception.GlobalExceptionHandler;
 import com.goalfirst.engine.common.exception.ResourceNotFoundException;
+import com.goalfirst.engine.calculation.model.CalculationResult;
 import com.goalfirst.engine.funding.dto.GoalFundingResponse;
 import com.goalfirst.engine.goal.controller.GoalController;
 import com.goalfirst.engine.goal.dto.GoalResponse;
+import com.goalfirst.engine.goal.service.GoalAnalysisService;
 import com.goalfirst.engine.goal.dto.UpdateGoalRequest;
 import com.goalfirst.engine.goal.enums.GoalPriority;
 import com.goalfirst.engine.goal.enums.GoalType;
@@ -45,6 +47,7 @@ class IntakeApiControllerTest {
     private final UserService userService = mock(UserService.class);
     private final FinancialProfileService financialProfileService = mock(FinancialProfileService.class);
     private final GoalService goalService = mock(GoalService.class);
+    private final GoalAnalysisService goalAnalysisService = mock(GoalAnalysisService.class);
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -52,7 +55,7 @@ class IntakeApiControllerTest {
         mockMvc = standaloneSetup(
                 new UserController(userService),
                 new ProfileController(financialProfileService),
-                new GoalController(goalService))
+                new GoalController(goalService, goalAnalysisService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -310,6 +313,54 @@ class IntakeApiControllerTest {
                 .andExpect(jsonPath("$.goalFunding.plannedMonthlyContribution").value(3000))
                 .andExpect(jsonPath("$.financialProfile.incomeStability").value("UNKNOWN"))
                 .andExpect(jsonPath("$.financialProfile.essentialExpenses").doesNotExist());
+    }
+
+    @Test
+    void analyzesGoalAndValidatesExplicitAssumptions() throws Exception {
+        UUID goalId = UUID.randomUUID();
+        when(goalAnalysisService.analyze(eq(goalId), any())).thenReturn(new CalculationResult(
+                new BigDecimal("132300.00"),
+                new BigDecimal("42436.00"),
+                new BigDecimal("74079.49"),
+                new BigDecimal("116515.49"),
+                new BigDecimal("15784.51"),
+                new BigDecimal("3639.23"),
+                new BigDecimal("120000.00"),
+                new BigDecimal("0.05"),
+                new BigDecimal("0.03"),
+                24,
+                new BigDecimal("40000.00"),
+                new BigDecimal("3000.00")));
+
+        mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
+                        .contentType("application/json")
+                        .content("""
+                                {"annualInflation":0.05,"annualReturn":0.03}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.futureGoalCost").value(132300.00))
+                .andExpect(jsonPath("$.futureValueMonthlyContributions").value(74079.49))
+                .andExpect(jsonPath("$.requiredMonthlyContribution").value(3639.23))
+                .andExpect(jsonPath("$.annualReturn").value(0.03))
+                .andExpect(jsonPath("$.monthsToGoal").value(24));
+
+        mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
+                        .contentType("application/json")
+                        .content("""
+                                {"annualInflation":0.05,"annualReturn":-1}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("annualReturn"));
+
+        when(goalAnalysisService.analyze(eq(goalId), any()))
+                .thenThrow(new ResourceNotFoundException("Goal not found"));
+        mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
+                        .contentType("application/json")
+                        .content("""
+                                {"annualInflation":0.05,"annualReturn":0.03}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("NOT_FOUND"));
     }
 
     @Test

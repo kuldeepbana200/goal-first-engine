@@ -1,9 +1,12 @@
 package com.goalfirst.engine.goal.controller;
 
+import com.goalfirst.engine.calculation.model.CalculationResult;
 import com.goalfirst.engine.goal.dto.CreateGoalRequest;
+import com.goalfirst.engine.goal.dto.GoalAnalysisRequest;
 import com.goalfirst.engine.goal.dto.GoalListItemResponse;
 import com.goalfirst.engine.goal.dto.GoalResponse;
 import com.goalfirst.engine.goal.dto.UpdateGoalRequest;
+import com.goalfirst.engine.goal.service.GoalAnalysisService;
 import com.goalfirst.engine.goal.service.GoalService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -24,9 +27,11 @@ import java.util.UUID;
 public class GoalController {
 
     private final GoalService goalService;
+    private final GoalAnalysisService goalAnalysisService;
 
-    public GoalController(GoalService goalService) {
+    public GoalController(GoalService goalService, GoalAnalysisService goalAnalysisService) {
         this.goalService = goalService;
+        this.goalAnalysisService = goalAnalysisService;
     }
 
     @PostMapping("/users/{userId}/goals")
@@ -44,6 +49,13 @@ public class GoalController {
     @GetMapping("/users/{userId}/goals")
     public ResponseEntity<List<GoalListItemResponse>> getGoalsForUser(@PathVariable UUID userId) {
         return ResponseEntity.ok(goalService.getAllGoalsByUserId(userId));
+    }
+
+    @PostMapping("/goals/{goalId}/analysis")
+    public ResponseEntity<CalculationResult> analyzeGoal(
+            @PathVariable UUID goalId,
+            @Valid @RequestBody GoalAnalysisRequest request) {
+        return ResponseEntity.ok(goalAnalysisService.analyze(goalId, request));
     }
 
     @PutMapping("/users/{userId}/goals/{goalId}")
