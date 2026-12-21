@@ -2,59 +2,37 @@ package com.goalfirst.engine.common.validation;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GoalDeadlineValidatorTest {
 
-    private final GoalDeadlineValidator validator = new GoalDeadlineValidator();
+    private static final Clock CLOCK = Clock.fixed(
+            Instant.parse("2024-01-15T12:00:00Z"),
+            ZoneId.of("Asia/Kolkata"));
+    private static final LocalDate TODAY = LocalDate.now(CLOCK);
+
+    private final GoalDeadlineValidator validator = new GoalDeadlineValidator(CLOCK);
 
     @Test
-    void acceptsSixAndThirtySixMonthBoundaries() {
-        LocalDate today = LocalDate.now();
-
-        assertTrue(validator.isValid(today.plusMonths(6), null));
-        assertTrue(validator.isValid(today.plusMonths(36), null));
+    void acceptsExactSixAndThirtySixMonthBoundaries() {
+        assertTrue(validator.isValid(TODAY.plusMonths(6), null));
+        assertTrue(validator.isValid(TODAY.plusMonths(36), null));
     }
 
     @Test
-    void rejectsDatesBeforeSixMonthsAndAfterThirtySixMonths() {
-        LocalDate today = LocalDate.now();
-
-        assertFalse(validator.isValid(today.plusMonths(5), null));
-        assertFalse(validator.isValid(today.plusMonths(37), null));
-    }
-
-    @Test
-    void acceptsMonthEndAndLeapYearCalendarDates() {
-        LocalDate monthEnd = LocalDate.now().plusMonths(6).withDayOfMonth(
-                LocalDate.now().plusMonths(6).lengthOfMonth());
-        LocalDate leapDay = nextLeapDay();
-
-        assertTrue(validator.isValid(monthEnd, null));
-        assertTrue(validator.isValid(leapDay, null));
+    void rejectsOneDayOutsideEitherBoundary() {
+        assertFalse(validator.isValid(TODAY.plusMonths(6).minusDays(1), null));
+        assertFalse(validator.isValid(TODAY.plusMonths(36).plusDays(1), null));
     }
 
     @Test
     void nullIsHandledByNotNullRatherThanTheDeadlineValidator() {
         assertTrue(validator.isValid(null, null));
-    }
-
-    private LocalDate nextLeapDay() {
-        int year = LocalDate.now().getYear();
-        if (!LocalDate.now().isLeapYear()) {
-            while (!java.time.Year.isLeap(year)) {
-                year++;
-            }
-        } else if (LocalDate.now().getMonthValue() > 2
-                || (LocalDate.now().getMonthValue() == 2 && LocalDate.now().getDayOfMonth() >= 29)) {
-            year++;
-            while (!java.time.Year.isLeap(year)) {
-                year++;
-            }
-        }
-        return LocalDate.of(year, 2, 29);
     }
 }

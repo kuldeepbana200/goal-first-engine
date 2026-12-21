@@ -134,6 +134,19 @@ public class GoalService {
         return toResponse(goal, funding, profile);
     }
 
+    @Transactional
+    public void deleteGoal(UUID userId, UUID goalId) {
+        appUserRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        Goal goal = goalRepository.findByIdAndUser_Id(goalId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Goal not found"));
+        GoalFunding funding = goalFundingRepository.findByGoal_Id(goalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Funding information not found for goal"));
+
+        goalFundingRepository.delete(funding);
+        goalRepository.delete(goal);
+    }
+
     private GoalListItemResponse toListItemResponse(Goal goal, GoalFunding funding) {
         return new GoalListItemResponse(
                 goal.getId(),

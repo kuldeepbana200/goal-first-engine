@@ -22,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -31,9 +32,12 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -186,6 +190,76 @@ class GoalServiceTest {
         when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> service().getAllGoalsByUserId(userId));
+    }
+
+    @Test
+    void deletesOnlyOwnedGoalAndItsFundingWithoutTouchingProfile() {
+        UUID userId = UUID.randomUUID();
+        UUID goalId = UUID.randomUUID();
+        AppUser user = new AppUser("Aarav", "aarav@example.test", 23);
+        Goal goal = new Goal(
+                user,
+                "Bike",
+                GoalType.VEHICLE,
+                new BigDecimal("120000"),
+                LocalDate.now().plusMonths(24),
+                DeadlineFlexibility.FIXED,
+                GoalPriority.HIGH);
+        GoalFunding funding = new GoalFunding(goal, new BigDecimal("40000"), new BigDecimal("3000"));
+        when(appUserRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(goalRepository.findByIdAndUser_Id(goalId, userId)).thenReturn(Optional.of(goal));
+        when(goalFundingRepository.findByGoal_Id(goalId)).thenReturn(Optional.of(funding));
+
+        service().deleteGoal(userId, goalId);
+
+        var deletionOrder = inOrder(goalFundingRepository, goalRepository);
+        deletionOrder.verify(goalFundingRepository).delete(funding);
+        deletionOrder.verify(goalRepository).delete(goal);
+        verify(financialProfileRepository, never()).delete(any(FinancialProfile.class));
+        verify(goalRepository).findByIdAndUser_Id(goalId, userId);
+    }
+
+    @Test
+    void rejectsMissingUserOrUnownedGoalBeforeDeletingRecords() {
+        UUID userId = UUID.randomUUID();
+        UUID goalId = UUID.randomUUID();
+        when(appUserRepository.findById(userId)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class, () -> service().deleteGoal(userId, goalId));
+        verify(goalRepository, never()).findByIdAndUser_Id(goalId, userId);
+
+        when(appUserRepository.findById(userId)).thenReturn(Optional.of(
+                new AppUser("Aarav", "aarav@example.test", 23)));
+        when(goalRepository.findByIdAndUser_Id(goalId, userId)).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class, () -> service().deleteGoal(userId, goalId));
+        verify(goalFundingRepository, never()).delete(any(GoalFunding.class));
+        verify(goalRepository, never()).delete(any(Goal.class));
+    }
+
+    @Test
+    void deletesFundingBeforeGoalAndRunsTransactionally() throws NoSuchMethodException {
+        UUID userId = UUID.randomUUID();
+        UUID goalId = UUID.randomUUID();
+        AppUser user = new AppUser("Aarav", "aarav@example.test", 23);
+        Goal goal = new Goal(
+                user,
+                "Bike",
+                GoalType.VEHICLE,
+                new BigDecimal("120000"),
+                LocalDate.now().plusMonths(24),
+                DeadlineFlexibility.FIXED,
+                GoalPriority.HIGH);
+        GoalFunding funding = new GoalFunding(goal, new BigDecimal("40000"), new BigDecimal("3000"));
+        when(appUserRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(goalRepository.findByIdAndUser_Id(goalId, userId)).thenReturn(Optional.of(goal));
+        when(goalFundingRepository.findByGoal_Id(goalId)).thenReturn(Optional.of(funding));
+        org.mockito.Mockito.doThrow(new IllegalStateException("Delete failed"))
+                .when(goalRepository).delete(goal);
+
+        assertThrows(IllegalStateException.class, () -> service().deleteGoal(userId, goalId));
+
+        verify(goalFundingRepository).delete(funding);
+        assertNotNull(GoalService.class.getMethod("deleteGoal", UUID.class, UUID.class)
+                .getAnnotation(Transactional.class));
     }
 
     private Goal persistedGoal(AppUser user, UUID goalId, String title, BigDecimal cost) {

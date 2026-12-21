@@ -6,6 +6,7 @@ import com.goalfirst.engine.common.exception.ResourceNotFoundException;
 import com.goalfirst.engine.calculation.model.CalculationResult;
 import com.goalfirst.engine.funding.dto.GoalFundingResponse;
 import com.goalfirst.engine.goal.controller.GoalController;
+import com.goalfirst.engine.goal.dto.GoalAnalysisRequest;
 import com.goalfirst.engine.goal.dto.GoalResponse;
 import com.goalfirst.engine.goal.service.GoalAnalysisService;
 import com.goalfirst.engine.goal.dto.UpdateGoalRequest;
@@ -21,43 +22,69 @@ import com.goalfirst.engine.user.controller.UserController;
 import com.goalfirst.engine.user.dto.UserResponse;
 import com.goalfirst.engine.user.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.support.StaticApplicationContext;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+import org.springframework.validation.beanvalidation.SpringConstraintValidatorFactory;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 class IntakeApiControllerTest {
 
+    private static final Clock API_CLOCK = Clock.system(ZoneId.of("Asia/Kolkata"));
+
     private final UserService userService = mock(UserService.class);
     private final FinancialProfileService financialProfileService = mock(FinancialProfileService.class);
     private final GoalService goalService = mock(GoalService.class);
     private final GoalAnalysisService goalAnalysisService = mock(GoalAnalysisService.class);
     private MockMvc mockMvc;
+    private StaticApplicationContext validatorContext;
+    private LocalValidatorFactoryBean validator;
 
     @BeforeEach
     void setUp() {
+        validatorContext = new StaticApplicationContext();
+        validatorContext.getBeanFactory().registerSingleton("clock", API_CLOCK);
+        validator = new LocalValidatorFactoryBean();
+        validator.setConstraintValidatorFactory(new SpringConstraintValidatorFactory(
+                validatorContext.getAutowireCapableBeanFactory()));
+        validator.afterPropertiesSet();
         mockMvc = standaloneSetup(
                 new UserController(userService),
                 new ProfileController(financialProfileService),
                 new GoalController(goalService, goalAnalysisService))
                 .setControllerAdvice(new GlobalExceptionHandler())
+                .setValidator(validator)
                 .build();
+    }
+
+    @AfterEach
+    void tearDown() {
+        validator.close();
+        validatorContext.close();
     }
 
     @Test
@@ -238,13 +265,13 @@ class IntakeApiControllerTest {
 
         mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
                         .contentType("application/json")
-                        .content(validGoalRequest(LocalDate.now().plusMonths(5))))
+                        .content(validGoalRequest(LocalDate.now(API_CLOCK).plusMonths(5))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("deadlineDate"));
 
         mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
                         .contentType("application/json")
-                        .content(validGoalRequest(LocalDate.now().plusMonths(37))))
+                        .content(validGoalRequest(LocalDate.now(API_CLOCK).plusMonths(37))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("deadlineDate"));
 
@@ -257,12 +284,12 @@ class IntakeApiControllerTest {
         when(goalService.createGoal(eq(userId), any())).thenReturn(sampleGoal(UUID.randomUUID(), userId));
         mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
                         .contentType("application/json")
-                        .content(validGoalRequest(LocalDate.now().plusMonths(6))))
+                        .content(validGoalRequest(LocalDate.now(API_CLOCK).plusMonths(6))))
                 .andExpect(status().isCreated());
 
         mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
                         .contentType("application/json")
-                        .content(validGoalRequest(LocalDate.now().plusMonths(36))))
+                        .content(validGoalRequest(LocalDate.now(API_CLOCK).plusMonths(36))))
                 .andExpect(status().isCreated());
     }
 
@@ -339,10 +366,26 @@ class IntakeApiControllerTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.futureGoalCost").value(132300.00))
+                .andExpect(jsonPath("$.futureValueExistingSavings").value(42436.00))
                 .andExpect(jsonPath("$.futureValueMonthlyContributions").value(74079.49))
+                .andExpect(jsonPath("$.projectedTotalFunds").value(116515.49))
+                .andExpect(jsonPath("$.fundingShortfall").value(15784.51))
                 .andExpect(jsonPath("$.requiredMonthlyContribution").value(3639.23))
+                .andExpect(jsonPath("$.currentGoalCost").value(120000.00))
+                .andExpect(jsonPath("$.annualInflation").value(0.05))
                 .andExpect(jsonPath("$.annualReturn").value(0.03))
-                .andExpect(jsonPath("$.monthsToGoal").value(24));
+                .andExpect(jsonPath("$.monthsToGoal").value(24))
+                .andExpect(jsonPath("$.existingSavings").value(40000.00))
+                .andExpect(jsonPath("$.plannedMonthlyContribution").value(3000.00));
+        verify(goalAnalysisService).analyze(eq(goalId), any(GoalAnalysisRequest.class));
+
+        mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
+                        .contentType("application/json")
+                        .content("""
+                                {"annualInflation":-1,"annualReturn":0.03}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("annualInflation"));
 
         mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
                         .contentType("application/json")
@@ -352,6 +395,30 @@ class IntakeApiControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("annualReturn"));
 
+        mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
+                        .contentType("application/json")
+                        .content("""
+                                {"annualReturn":0.03}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("annualInflation"));
+
+        mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
+                        .contentType("application/json")
+                        .content("""
+                                {"annualInflation":0.05}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("annualReturn"));
+
+        mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", "not-a-uuid")
+                        .contentType("application/json")
+                        .content("""
+                                {"annualInflation":0.05,"annualReturn":0.03}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"));
+
         when(goalAnalysisService.analyze(eq(goalId), any()))
                 .thenThrow(new ResourceNotFoundException("Goal not found"));
         mockMvc.perform(post("/api/v1/goals/{goalId}/analysis", goalId)
@@ -360,7 +427,35 @@ class IntakeApiControllerTest {
                                 {"annualInflation":0.05,"annualReturn":0.03}
                                 """))
                 .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.errorCode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("Goal not found"))
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
+    void deletesGoalWithNoContentAndMapsUnknownGoalToNotFound() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID goalId = UUID.randomUUID();
+
+        mockMvc.perform(delete("/api/v1/users/{userId}/goals/{goalId}", userId, goalId))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        verify(goalService).deleteGoal(userId, goalId);
+
+        doThrow(new ResourceNotFoundException("Goal not found"))
+                .when(goalService).deleteGoal(eq(userId), eq(goalId));
+        mockMvc.perform(delete("/api/v1/users/{userId}/goals/{goalId}", userId, goalId))
+                .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode").value("NOT_FOUND"));
+
+        UUID unknownUserId = UUID.randomUUID();
+        doThrow(new ResourceNotFoundException("User not found"))
+                .when(goalService).deleteGoal(eq(unknownUserId), eq(goalId));
+        mockMvc.perform(delete("/api/v1/users/{userId}/goals/{goalId}", unknownUserId, goalId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("User not found"));
     }
 
     @Test
@@ -372,7 +467,7 @@ class IntakeApiControllerTest {
                         "Bike",
                         GoalType.VEHICLE,
                         new BigDecimal("120000"),
-                        LocalDate.now().plusMonths(24),
+                        LocalDate.now(API_CLOCK).plusMonths(24),
                         false,
                         GoalPriority.HIGH,
                         new GoalFundingResponse(new BigDecimal("40000"), new BigDecimal("3000")))));
@@ -416,12 +511,12 @@ class IntakeApiControllerTest {
 
         mockMvc.perform(put("/api/v1/users/{userId}/goals/{goalId}", userId, goalId)
                         .contentType("application/json")
-                        .content(validGoalRequest(LocalDate.now().plusMonths(5))))
+                        .content(validGoalRequest(LocalDate.now(API_CLOCK).plusMonths(5))))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(put("/api/v1/users/{userId}/goals/{goalId}", userId, goalId)
                         .contentType("application/json")
-                        .content(validGoalRequest(LocalDate.now().plusMonths(37))))
+                        .content(validGoalRequest(LocalDate.now(API_CLOCK).plusMonths(37))))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(put("/api/v1/users/{userId}/goals/{goalId}", userId, goalId)
@@ -455,7 +550,7 @@ class IntakeApiControllerTest {
     }
 
     private String validGoalRequest() {
-        return validGoalRequest(LocalDate.now().plusMonths(24));
+        return validGoalRequest(LocalDate.now(API_CLOCK).plusMonths(24));
     }
 
     private String validGoalRequest(LocalDate deadline) {

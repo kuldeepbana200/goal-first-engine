@@ -58,7 +58,9 @@ class GoalAnalysisServiceTest {
         assertEquals(1, result.monthsToGoal());
         assertEquals(new BigDecimal("1000.00"), result.existingSavings());
         verify(goalRepository, never()).save(org.mockito.ArgumentMatchers.any());
+        verify(goalRepository, never()).delete(org.mockito.ArgumentMatchers.any(Goal.class));
         verify(goalFundingRepository, never()).save(org.mockito.ArgumentMatchers.any());
+        verify(goalFundingRepository, never()).delete(org.mockito.ArgumentMatchers.any(GoalFunding.class));
     }
 
     @Test

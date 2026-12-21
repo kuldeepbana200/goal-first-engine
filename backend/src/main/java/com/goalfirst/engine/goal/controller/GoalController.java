@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -49,6 +50,14 @@ public class GoalController {
     @GetMapping("/users/{userId}/goals")
     public ResponseEntity<List<GoalListItemResponse>> getGoalsForUser(@PathVariable UUID userId) {
         return ResponseEntity.ok(goalService.getAllGoalsByUserId(userId));
+    }
+
+    @DeleteMapping("/users/{userId}/goals/{goalId}")
+    public ResponseEntity<Void> deleteGoal(
+            @PathVariable UUID userId,
+            @PathVariable UUID goalId) {
+        goalService.deleteGoal(userId, goalId);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/goals/{goalId}/analysis")
