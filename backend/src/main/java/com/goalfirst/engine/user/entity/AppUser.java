@@ -26,6 +26,9 @@ public class AppUser {
     @Column(name = "email", nullable = false, length = 255, unique = true)
     private String email;
 
+    @Column(name = "age")
+    private Integer age;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -39,6 +42,12 @@ public class AppUser {
     public AppUser(String name, String email) {
         this.name = name;
         this.email = email;
+    }
+
+    public AppUser(String name, String email, Integer age) {
+        this.name = name;
+        this.email = email;
+        this.age = age;
     }
 
     @PrePersist
@@ -63,6 +72,10 @@ public class AppUser {
 
     public String getEmail() {
         return email;
+    }
+
+    public Integer getAge() {
+        return age;
     }
 
     public Instant getCreatedAt() {

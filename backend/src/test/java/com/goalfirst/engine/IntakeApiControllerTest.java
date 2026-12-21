@@ -1,0 +1,277 @@
+package com.goalfirst.engine;
+
+import com.goalfirst.engine.common.exception.ConflictException;
+import com.goalfirst.engine.common.exception.GlobalExceptionHandler;
+import com.goalfirst.engine.common.exception.ResourceNotFoundException;
+import com.goalfirst.engine.funding.dto.GoalFundingResponse;
+import com.goalfirst.engine.goal.controller.GoalController;
+import com.goalfirst.engine.goal.dto.GoalResponse;
+import com.goalfirst.engine.goal.enums.GoalPriority;
+import com.goalfirst.engine.goal.enums.GoalType;
+import com.goalfirst.engine.goal.service.GoalService;
+import com.goalfirst.engine.profile.controller.ProfileController;
+import com.goalfirst.engine.profile.dto.FinancialProfileResponse;
+import com.goalfirst.engine.profile.enums.IncomeStability;
+import com.goalfirst.engine.profile.enums.RiskPreference;
+import com.goalfirst.engine.profile.service.FinancialProfileService;
+import com.goalfirst.engine.user.controller.UserController;
+import com.goalfirst.engine.user.dto.UserResponse;
+import com.goalfirst.engine.user.service.UserService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
+
+class IntakeApiControllerTest {
+
+    private final UserService userService = mock(UserService.class);
+    private final FinancialProfileService financialProfileService = mock(FinancialProfileService.class);
+    private final GoalService goalService = mock(GoalService.class);
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = standaloneSetup(
+                new UserController(userService),
+                new ProfileController(financialProfileService),
+                new GoalController(goalService))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
+
+    @Test
+    void createsUserAndReturnsGeneratedId() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(userService.createUser(any())).thenReturn(
+                new UserResponse(userId, "Aarav", "aarav@example.test", 23, Instant.now()));
+
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Aarav","email":"aarav@example.test","age":23}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.userId").value(userId.toString()))
+                .andExpect(jsonPath("$.age").value(23));
+
+        verify(userService).createUser(any());
+    }
+
+    @Test
+    void rejectsBlankNameInvalidAgeAndInvalidEmail() throws Exception {
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType("application/json")
+                        .content("""
+                                {"name":" ","email":"valid@example.test","age":23}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("name"));
+
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Aarav","email":"valid@example.test","age":12}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("age"));
+
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Aarav","email":"not-an-email","age":23}
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void duplicateEmailReturnsConflict() throws Exception {
+        when(userService.createUser(any())).thenThrow(new ConflictException("A user with this email already exists"));
+
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Aarav","email":"aarav@example.test","age":23}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("CONFLICT"));
+    }
+
+    @Test
+    void acceptsValidProfileAndRejectsNegativeFinancialValues() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(financialProfileService.upsertProfile(eq(userId), any())).thenReturn(
+                new FinancialProfileResponse(
+                        userId,
+                        new BigDecimal("35000"),
+                        IncomeStability.UNKNOWN,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        RiskPreference.NOT_PROVIDED));
+
+        mockMvc.perform(put("/api/v1/users/{userId}/financial-profile", userId)
+                        .contentType("application/json")
+                        .content("""
+                                {"monthlyNetIncome":35000,"incomeStability":"UNKNOWN",
+                                 "riskPreference":"NOT_PROVIDED"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.essentialExpenses").doesNotExist())
+                .andExpect(jsonPath("$.emergencyFundAmount").doesNotExist());
+
+        mockMvc.perform(put("/api/v1/users/{userId}/financial-profile", userId)
+                        .contentType("application/json")
+                        .content("""
+                                {"monthlyNetIncome":35000,"incomeStability":"UNKNOWN",
+                                 "essentialExpenses":-1,"riskPreference":"NOT_PROVIDED"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("essentialExpenses"));
+    }
+
+    @Test
+    void missingProfileUserReturnsNotFound() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(financialProfileService.upsertProfile(eq(userId), any()))
+                .thenThrow(new ResourceNotFoundException("User not found"));
+
+        mockMvc.perform(put("/api/v1/users/{userId}/financial-profile", userId)
+                        .contentType("application/json")
+                        .content("""
+                                {"monthlyNetIncome":35000,"incomeStability":"UNKNOWN",
+                                 "riskPreference":"NOT_PROVIDED"}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("NOT_FOUND"));
+    }
+
+    @Test
+    void createsGoalAndRejectsInvalidGoalOrFundingInputs() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID goalId = UUID.randomUUID();
+        when(goalService.createGoal(eq(userId), any())).thenReturn(sampleGoal(goalId, userId));
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(validGoalRequest()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.goalId").value(goalId.toString()))
+                .andExpect(jsonPath("$.goalFunding.existingSavings").value(40000))
+                .andExpect(jsonPath("$.financialProfile.monthlyNetIncome").value(35000));
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(validGoalRequest().replace("\"currentCost\":120000", "\"currentCost\":-1")))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(validGoalRequest().replace("\"existingSavings\":40000", "\"existingSavings\":-1")))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(validGoalRequest().replace(
+                                "\"plannedMonthlyContribution\":3000",
+                                "\"plannedMonthlyContribution\":-1")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsMissingDeadlineAndInvalidEnums() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String request = validGoalRequest();
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(request.replace("\"deadlineDate\":\"2030-01-01\",", "")))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(request.replace("\"goalType\":\"VEHICLE\"", "\"goalType\":\"INVALID\"")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void unknownGoalUserAndGoalReturnNotFound() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID goalId = UUID.randomUUID();
+        when(goalService.createGoal(eq(userId), any()))
+                .thenThrow(new ResourceNotFoundException("User not found"));
+        when(goalService.getGoal(goalId)).thenThrow(new ResourceNotFoundException("Goal not found"));
+
+        mockMvc.perform(post("/api/v1/users/{userId}/goals", userId)
+                        .contentType("application/json")
+                        .content(validGoalRequest()))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/v1/goals/{goalId}", goalId))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void retrievesCompleteGoalAndOptionalProfileData() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID goalId = UUID.randomUUID();
+        when(goalService.getGoal(goalId)).thenReturn(sampleGoal(goalId, userId));
+
+        mockMvc.perform(get("/api/v1/goals/{goalId}", goalId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(userId.toString()))
+                .andExpect(jsonPath("$.deadlineFlexible").value(false))
+                .andExpect(jsonPath("$.goalFunding.plannedMonthlyContribution").value(3000))
+                .andExpect(jsonPath("$.financialProfile.incomeStability").value("UNKNOWN"))
+                .andExpect(jsonPath("$.financialProfile.essentialExpenses").doesNotExist());
+    }
+
+    private GoalResponse sampleGoal(UUID goalId, UUID userId) {
+        return new GoalResponse(
+                goalId,
+                userId,
+                "Bike",
+                GoalType.VEHICLE,
+                new BigDecimal("120000"),
+                LocalDate.of(2030, 1, 1),
+                false,
+                GoalPriority.HIGH,
+                new GoalFundingResponse(new BigDecimal("40000"), new BigDecimal("3000")),
+                new FinancialProfileResponse(
+                        userId,
+                        new BigDecimal("35000"),
+                        IncomeStability.UNKNOWN,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        RiskPreference.NOT_PROVIDED));
+    }
+
+    private String validGoalRequest() {
+        return """
+                {"title":"Bike","goalType":"VEHICLE","currentCost":120000,
+                 "deadlineDate":"2030-01-01","deadlineFlexible":false,"priority":"HIGH",
+                 "goalFunding":{"existingSavings":40000,"plannedMonthlyContribution":3000}}
+                """;
+    }
+}

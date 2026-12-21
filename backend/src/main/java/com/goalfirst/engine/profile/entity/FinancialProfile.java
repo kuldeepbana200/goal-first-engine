@@ -91,6 +91,25 @@ public class FinancialProfile {
         this.riskPreference = riskPreference;
     }
 
+    public void updateFinancialDetails(
+            BigDecimal monthlyNetIncome,
+            IncomeStability incomeStability,
+            BigDecimal essentialExpenses,
+            BigDecimal emiTotal,
+            BigDecimal otherCommitments,
+            BigDecimal cashBuffer,
+            BigDecimal emergencyFundAmount,
+            RiskPreference riskPreference) {
+        this.monthlyNetIncome = monthlyNetIncome;
+        this.incomeStability = incomeStability;
+        this.essentialExpenses = essentialExpenses;
+        this.emiTotal = emiTotal;
+        this.otherCommitments = otherCommitments;
+        this.cashBuffer = cashBuffer;
+        this.emergencyFundAmount = emergencyFundAmount;
+        this.riskPreference = riskPreference;
+    }
+
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();
