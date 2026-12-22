@@ -34,11 +34,38 @@ public class GoalFeasibilityService {
         }
 
         if (required.signum() == 0) {
+            if (affordability.status() == AffordabilityStatus.INSUFFICIENT_DATA) {
+                return result(
+                        FeasibilityStatus.ACHIEVABLE,
+                        required,
+                        planned,
+                        null,
+                        null,
+                        List.of(),
+                        List.of(FeasibilityReason.GOAL_ALREADY_FUNDED));
+            }
+
+            BigDecimal affordableCap = Objects.requireNonNull(
+                    affordability.affordableContributionCap(),
+                    "Affordable contribution cap is required when affordability is calculated.");
+            if (planned.compareTo(affordableCap) > 0) {
+                return result(
+                        FeasibilityStatus.ACHIEVABLE_WITH_ADJUSTMENT,
+                        required,
+                        planned,
+                        affordableCap,
+                        BigDecimal.ZERO,
+                        List.of(FeasibilityAlternative.REDUCE_CONTRIBUTION),
+                        List.of(
+                                FeasibilityReason.GOAL_ALREADY_FUNDED,
+                                FeasibilityReason.PLANNED_CONTRIBUTION_EXCEEDS_AFFORDABILITY_CAP));
+            }
+
             return result(
                     FeasibilityStatus.ACHIEVABLE,
                     required,
                     planned,
-                    affordability.affordableContributionCap(),
+                    affordableCap,
                     null,
                     List.of(),
                     List.of(FeasibilityReason.GOAL_ALREADY_FUNDED));

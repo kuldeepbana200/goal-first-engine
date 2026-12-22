@@ -38,6 +38,48 @@ class GoalFeasibilityServiceTest {
     }
 
     @Test
+    void alreadyFundedGoalWithAffordablePlannedContributionIsAchievable() {
+        var result = service.assess(calculation("0", "1500"), affordable("2000"), false);
+
+        assertEquals(FeasibilityStatus.ACHIEVABLE, result.status());
+        assertEquals(new BigDecimal("2000"), result.affordableContributionCap());
+        assertNull(result.adjustedMonthlyContribution());
+        assertEquals(List.of(FeasibilityReason.GOAL_ALREADY_FUNDED), result.reasonCodes());
+        assertEquals(List.of(), result.alternatives());
+    }
+
+    @Test
+    void alreadyFundedGoalWithUnaffordablePlannedContributionNeedsReduction() {
+        var result = service.assess(calculation("0", "5000"), affordable("2000"), false);
+
+        assertEquals(FeasibilityStatus.ACHIEVABLE_WITH_ADJUSTMENT, result.status());
+        assertEquals(new BigDecimal("2000"), result.affordableContributionCap());
+        assertEquals(BigDecimal.ZERO, result.adjustedMonthlyContribution());
+        assertEquals(
+                List.of(
+                        FeasibilityReason.GOAL_ALREADY_FUNDED,
+                        FeasibilityReason.PLANNED_CONTRIBUTION_EXCEEDS_AFFORDABILITY_CAP),
+                result.reasonCodes());
+        assertEquals(List.of(FeasibilityAlternative.REDUCE_CONTRIBUTION), result.alternatives());
+        assertTrue(result.adjustedMonthlyContribution()
+                .compareTo(result.affordableContributionCap()) <= 0);
+    }
+
+    @Test
+    void alreadyFundedGoalAboveZeroCapStillAdjustsContributionToZero() {
+        var result = service.assess(calculation("0", "100"), affordable("0"), false);
+
+        assertEquals(FeasibilityStatus.ACHIEVABLE_WITH_ADJUSTMENT, result.status());
+        assertEquals(BigDecimal.ZERO, result.adjustedMonthlyContribution());
+        assertEquals(
+                List.of(
+                        FeasibilityReason.GOAL_ALREADY_FUNDED,
+                        FeasibilityReason.PLANNED_CONTRIBUTION_EXCEEDS_AFFORDABILITY_CAP),
+                result.reasonCodes());
+        assertEquals(List.of(FeasibilityAlternative.REDUCE_CONTRIBUTION), result.alternatives());
+    }
+
+    @Test
     void lowerPlannedContributionCanBeAdjustedToRequiredAmount() {
         var result = service.assess(calculation("3500", "3000"), affordable("5000"), false);
 
@@ -108,7 +150,7 @@ class GoalFeasibilityServiceTest {
     @Test
     void alreadyFundedGoalIsAchievableEvenIfAffordabilityIsUnknown() {
         var result = service.assess(
-                calculation("0", "0"),
+                calculation("0", "5000"),
                 new AffordabilityResult(
                         null,
                         null,
@@ -117,6 +159,8 @@ class GoalFeasibilityServiceTest {
                 false);
 
         assertEquals(FeasibilityStatus.ACHIEVABLE, result.status());
+        assertNull(result.affordableContributionCap());
+        assertNull(result.adjustedMonthlyContribution());
         assertEquals(List.of(FeasibilityReason.GOAL_ALREADY_FUNDED), result.reasonCodes());
         assertEquals(List.of(), result.alternatives());
     }
